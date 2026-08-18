@@ -117,6 +117,7 @@ import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as RemoteOpenTargets from "./environment/RemoteOpenTargets.ts";
+import { NotificationTransport } from "./orchestration/Services/NotificationTransport.ts";
 import * as OrchestrationEngine from "./orchestration/Services/OrchestrationEngine.ts";
 import {
   OrchestrationListenerCallbackError,
@@ -464,6 +465,7 @@ const buildAppUnderTest = (options?: {
     terminalManager?: Partial<TerminalManager.TerminalManager["Service"]>;
     orchestrationEngine?: Partial<OrchestrationEngine.OrchestrationEngineService["Service"]>;
     threadDeletionReactor?: Partial<ThreadDeletionReactor["Service"]>;
+    notificationTransport?: Partial<NotificationTransport["Service"]>;
     analyticsService?: Partial<AnalyticsService.AnalyticsService["Service"]>;
     projectionSnapshotQuery?: Partial<ProjectionSnapshotQuery.ProjectionSnapshotQuery["Service"]>;
     checkpointDiffQuery?: Partial<CheckpointDiffQuery.CheckpointDiffQuery["Service"]>;
@@ -860,6 +862,17 @@ const buildAppUnderTest = (options?: {
             start: () => Effect.void,
             drainThrough: () => Effect.void,
             ...options?.layers?.threadDeletionReactor,
+          }),
+          Layer.mock(NotificationTransport)({
+            subscribe: () => Effect.succeed(Stream.empty),
+            reportTransportOutcome: () =>
+              Effect.succeed({
+                identityKey: "t3:notif:thread:turn-completed:turn",
+                transportOutcome: "shown" as const,
+                transportName: "desktop",
+                completedAt: "1970-01-01T00:00:00.000Z",
+              }),
+            ...options?.layers?.notificationTransport,
           }),
         ),
       ),

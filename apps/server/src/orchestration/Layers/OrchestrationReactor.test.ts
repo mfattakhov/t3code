@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import { CheckpointReactor } from "../Services/CheckpointReactor.ts";
 import { ProviderCommandReactor } from "../Services/ProviderCommandReactor.ts";
 import { ProviderRuntimeIngestionService } from "../Services/ProviderRuntimeIngestion.ts";
+import { NotificationReactor } from "../Services/NotificationReactor.ts";
 import { ThreadDeletionReactor } from "../Services/ThreadDeletionReactor.ts";
 import * as ThreadSettlementReactor from "../ThreadSettlementReactor.ts";
 import { OrchestrationReactor } from "../Services/OrchestrationReactor.ts";
@@ -83,6 +84,15 @@ describe("OrchestrationReactor", () => {
             },
           }),
         ),
+        Layer.provideMerge(
+          Layer.succeed(NotificationReactor, {
+            start: () => {
+              started.push("notification-reactor");
+              return Effect.void;
+            },
+            drain: Effect.void,
+          }),
+        ),
       ),
     );
 
@@ -97,6 +107,7 @@ describe("OrchestrationReactor", () => {
       "thread-deletion-reactor",
       "thread-settlement-reactor",
       "agent-awareness-relay",
+      "notification-reactor",
     ]);
 
     await Effect.runPromise(Scope.close(scope, Exit.void));
