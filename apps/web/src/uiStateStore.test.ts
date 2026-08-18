@@ -22,6 +22,7 @@ function makeUiState(overrides: Partial<UiState> = {}): UiState {
     projectExpandedById: {},
     projectOrder: [],
     threadLastVisitedAtById: {},
+    readStateBaselineAt: "2026-01-01T00:00:00.000Z",
     threadChangedFilesExpandedById: {},
     defaultAdvertisedEndpointKey: null,
     ...overrides,
@@ -148,25 +149,28 @@ describe("uiStateStore pure functions", () => {
 
 describe("parsePersistedState", () => {
   it("hydrates raw UI-owned state without server entities", () => {
-    const parsed = parsePersistedState({
-      projectExpandedById: {
-        logical: false,
-        invalid: "no" as unknown as boolean,
-      },
-      projectOrder: ["physical-b", "", "physical-a", "physical-b"],
-      threadLastVisitedAtById: {
-        "environment:thread-1": "2026-02-25T12:35:00.000Z",
-        invalid: "not-a-date",
-      },
-      defaultAdvertisedEndpointKey: "desktop-core:lan:http",
-      threadChangedFilesExpansionVersion: 1,
-      threadChangedFilesExpandedById: {
-        "environment:thread-1": {
-          "turn-1": false,
-          "turn-2": true,
+    const parsed = parsePersistedState(
+      {
+        projectExpandedById: {
+          logical: false,
+          invalid: "no" as unknown as boolean,
+        },
+        projectOrder: ["physical-b", "", "physical-a", "physical-b"],
+        threadLastVisitedAtById: {
+          "environment:thread-1": "2026-02-25T12:35:00.000Z",
+          invalid: "not-a-date",
+        },
+        defaultAdvertisedEndpointKey: "desktop-core:lan:http",
+        threadChangedFilesExpansionVersion: 1,
+        threadChangedFilesExpandedById: {
+          "environment:thread-1": {
+            "turn-1": false,
+            "turn-2": true,
+          },
         },
       },
-    });
+      "2026-03-01T00:00:00.000Z",
+    );
 
     expect(parsed).toEqual({
       projectExpandedById: {
@@ -176,6 +180,7 @@ describe("parsePersistedState", () => {
       threadLastVisitedAtById: {
         "environment:thread-1": "2026-02-25T12:35:00.000Z",
       },
+      readStateBaselineAt: "2026-03-01T00:00:00.000Z",
       defaultAdvertisedEndpointKey: "desktop-core:lan:http",
       threadChangedFilesExpandedById: {
         "environment:thread-1": {
@@ -295,6 +300,7 @@ describe("uiStateStore persistence", () => {
       threadLastVisitedAtById: {
         "environment:thread-1": "2026-02-25T12:35:00.000Z",
       },
+      readStateBaselineAt: "2026-01-01T00:00:00.000Z",
       defaultAdvertisedEndpointKey: "desktop-core:lan:http",
       threadChangedFilesExpansionVersion: 1,
       threadChangedFilesExpandedById: {
