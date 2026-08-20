@@ -1,0 +1,13 @@
+# Port specs
+
+These are the features re-applied onto a fresh t3code nightly each week. Read `weekly-port/PRD.md` first. Then implement the feature specs in order.
+
+| Order | Spec | Status |
+| --- | --- | --- |
+| 0 | [weekly-port](weekly-port/PRD.md) | process — how to apply the rest |
+| 1 | [notifications-v1](notifications-v1/PRD.md) | ready-for-agent |
+| 2 | [handoff-v1](handoff-v1/PRD.md) | ready-for-agent — after notifications (seed-turn classification) |
+| 3 | [nested-projects](nested-projects/PRD.md) | ready-for-agent |
+| 4 | [manual-pr-link](manual-pr-link/PRD.md) | ready-for-agent |
+
+Notifications and handoff have a working reference in `~/gits/dice`. Nested-projects and manual-pr-link do not — previous week's t3code commit is the only example, if one exists.
