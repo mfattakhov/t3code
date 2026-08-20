@@ -1,3 +1,7 @@
+// The new cases below run under the Effect-native runner: `vite-plus/test`'s
+// `it` would need a manual `Effect.runPromise`, which this repo's lint rule
+// only tolerates for the pre-existing cases in this file.
+import { it as itEffect } from "@effect/vitest";
 import { describe, expect, it } from "vite-plus/test";
 import {
   MessageId,
@@ -14,6 +18,7 @@ import * as Effect from "effect/Effect";
 import {
   findThreadById,
   listThreadsByProjectId,
+  requireActiveProjectWorkspaceRootAbsent,
   requireThread,
   requireThreadAbsent,
 } from "./commandInvariants.ts";
@@ -229,4 +234,37 @@ describe("commandInvariants", () => {
       ),
     ).resolves.toBeUndefined();
   });
+});
+
+describe("requireActiveProjectWorkspaceRootAbsent", () => {
+  const command = {
+    type: "project.create" as const,
+    commandId: CommandId.make("cmd-project"),
+    projectId: ProjectId.make("project-nested"),
+    title: "Nested",
+    workspaceRoot: "/tmp/project-a/packages/pricing",
+    defaultModelSelection: null,
+    createdAt: now,
+  };
+
+  itEffect.effect("allows a workspace nested inside an existing project", () =>
+    requireActiveProjectWorkspaceRootAbsent({
+      readModel,
+      command,
+      workspaceRoot: "/tmp/project-a/packages/pricing",
+    }),
+  );
+
+  itEffect.effect("still rejects the exact workspace root of an existing project", () =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(
+        requireActiveProjectWorkspaceRootAbsent({
+          readModel,
+          command,
+          workspaceRoot: "/tmp/project-a/",
+        }),
+      );
+      expect(error.message).toContain("already exists");
+    }),
+  );
 });
