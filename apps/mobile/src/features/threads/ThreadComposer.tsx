@@ -64,6 +64,8 @@ import { buildModelOptions, groupByProvider } from "../../lib/modelOptions";
 import { useScaledTextRole } from "../settings/appearance/useScaledTextRole";
 import type { RemoteClientConnectionState } from "../../lib/connection";
 import { resolveProviderOptionDescriptors } from "../../lib/providerOptions";
+import { useEnvironmentQuery } from "../../state/query";
+import { serverEnvironment } from "../../state/server";
 import { ComposerCommandPopover } from "./ComposerCommandPopover";
 import { useComposerCommandMenu } from "./use-composer-command-menu";
 import {
@@ -344,12 +346,38 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
   }, [props.serverConfig, props.selectedThread.modelSelection.instanceId]);
   const composerOwnerKey = scopedThreadKey(props.environmentId, props.selectedThread.id);
 
+  // Project-scope skills depend on the thread's cwd, so they ride a per-cwd
+  // request rather than the global provider snapshot. Falls back to the
+  // snapshot while the request is in flight (or when the
+  // server predates the RPC), so the picker never regresses.
+  const providerSkillsQuery = useEnvironmentQuery(
+    props.projectCwd !== null
+      ? serverEnvironment.providerSkills({
+          environmentId: props.environmentId,
+          input: {
+            instanceId: props.selectedThread.modelSelection.instanceId,
+            cwd: props.projectCwd,
+          },
+        })
+      : null,
+  );
+  const providerSkills = useMemo(
+    () => providerSkillsQuery.data?.skills ?? selectedProviderStatus?.skills ?? [],
+    [providerSkillsQuery.data, selectedProviderStatus],
+  );
+
+  // The command menu reads skills off the provider status, so hand it the
+  // per-cwd list in place of the global snapshot.
+  const composerProviderStatus = useMemo(
+    () => (selectedProviderStatus ? { ...selectedProviderStatus, skills: providerSkills } : null),
+    [providerSkills, selectedProviderStatus],
+  );
   const composerMenu = useComposerCommandMenu({
     draftMessage: props.draftMessage,
     ownerKey: composerOwnerKey,
     environmentId: props.environmentId,
     projectCwd: props.projectCwd,
-    selectedProviderStatus,
+    selectedProviderStatus: composerProviderStatus,
     hasThread: true,
     onChangeDraftMessage: props.onChangeDraftMessage,
     onUpdateInteractionMode: props.onUpdateInteractionMode,
@@ -647,7 +675,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
                 multiline
                 value={props.draftMessage}
                 readOnly={voiceInput.freezesEditor}
-                skills={selectedProviderStatus?.skills ?? []}
+                skills={providerSkills}
                 selection={composerMenu.selection}
                 onChangeText={props.onChangeDraftMessage}
                 onSelectionChange={composerMenu.onSelectionChange}

@@ -3,6 +3,7 @@ import {
   type ModelCapabilities,
   type ModelSelection,
   type ServerProviderModel,
+  type ServerProviderSkill,
   type ServerProviderSlashCommand,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -978,10 +979,12 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
   const capabilities = resolveCapabilities
     ? yield* resolveCapabilities(claudeSettings).pipe(Effect.orElseSucceed(() => undefined))
     : undefined;
-  const t3PluginDir = yield* resolveT3ClaudePluginDir();
-  const skills = yield* discoverClaudeSkills(claudeSettings, cwd, resolvedEnvironment, {
-    ...(t3PluginDir ? { t3PluginDir } : {}),
-  });
+  // The broadcast snapshot keeps upstream's shape — resolved against the
+  // server's cwd — so clients that only read the snapshot (official mobile
+  // builds, older web) see exactly what an unforked server would serve.
+  // Clients that know `server.getProviderSkills` override it with the
+  // per-project list from `resolveClaudeProviderSkills`.
+  const skills = yield* resolveClaudeProviderSkills(claudeSettings, cwd, resolvedEnvironment);
   const slashCommands = [
     {
       name: "compact",
@@ -1033,6 +1036,25 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
       ...(versionUpgradeMessage ? { message: versionUpgradeMessage } : {}),
     },
   });
+});
+
+/**
+ * Skills for one project cwd: plugin + user scopes plus the project roots
+ * under `cwd` (`.agents/skills`, `.claude/skills`). This is the cwd-aware
+ * counterpart to the global-only skill list in the broadcast snapshot.
+ */
+export const resolveClaudeProviderSkills = Effect.fn("resolveClaudeProviderSkills")(function* (
+  claudeSettings: Pick<ClaudeSettings, "homePath">,
+  cwd: string | undefined,
+  environment?: NodeJS.ProcessEnv,
+): Effect.fn.Return<ReadonlyArray<ServerProviderSkill>, never, FileSystem.FileSystem | Path.Path> {
+  const t3PluginDir = yield* resolveT3ClaudePluginDir();
+  return yield* discoverClaudeSkills(
+    claudeSettings,
+    cwd,
+    environment ?? process.env,
+    t3PluginDir === undefined ? undefined : { t3PluginDir },
+  );
 });
 
 const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
