@@ -11,7 +11,12 @@ import {
 import { SidebarInset } from "../components/ui/sidebar";
 import { waitForDraftHeroTransition } from "../components/chat/draftHeroTransition";
 import { buildThreadRouteParams } from "../threadRoutes";
-import { useThread, useThreadRefs } from "../state/entities";
+import { useThreadPullRequestLinkActions } from "../hooks/useThreadPullRequestLink";
+import {
+  readEnvironmentSupportsPullRequestLink,
+  useThread,
+  useThreadRefs,
+} from "../state/entities";
 
 function DraftChatThreadRouteView() {
   const navigate = useNavigate();
@@ -35,12 +40,23 @@ function DraftChatThreadRouteView() {
     backgroundSubmissionPending,
   });
 
+  const { linkPullRequest } = useThreadPullRequestLinkActions();
+  const pendingLinkedPullRequest = draftSession?.linkedPullRequest ?? null;
   useEffect(() => {
     if (!inferredThreadRef || draftSession?.promotedTo) {
       return;
     }
     markPromotedDraftThreadByRef(inferredThreadRef);
-  }, [draftSession?.promotedTo, inferredThreadRef]);
+    // A pending PR link (set by "open a thread on this PR" surfaces) applies
+    // exactly once, here, where the pre-minted thread first exists on the
+    // server. promotedTo guards re-entry.
+    if (
+      pendingLinkedPullRequest &&
+      readEnvironmentSupportsPullRequestLink(inferredThreadRef.environmentId)
+    ) {
+      void linkPullRequest(inferredThreadRef, pendingLinkedPullRequest);
+    }
+  }, [draftSession?.promotedTo, inferredThreadRef, linkPullRequest, pendingLinkedPullRequest]);
 
   useEffect(() => {
     if (!canonicalThreadRef) {

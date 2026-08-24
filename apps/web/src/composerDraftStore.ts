@@ -17,6 +17,7 @@ import {
   type ScopedProjectRef,
   type ScopedThreadRef,
   ThreadId,
+  ThreadLinkedPullRequest,
 } from "@t3tools/contracts";
 import {
   parseScopedProjectKey,
@@ -272,6 +273,7 @@ const PersistedDraftThreadState = Schema.Struct({
   worktreePath: Schema.NullOr(Schema.String),
   envMode: DraftThreadEnvModeSchema,
   startFromOrigin: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  linkedPullRequest: Schema.optionalKey(Schema.NullOr(ThreadLinkedPullRequest)),
   promotedTo: Schema.optionalKey(
     Schema.NullOr(
       Schema.Struct({
@@ -384,6 +386,9 @@ export interface DraftSessionState {
   worktreePath: string | null;
   envMode: DraftThreadEnvMode;
   startFromOrigin: boolean;
+  /** Pull request to link once the draft promotes to a real thread. Set by
+      "open a thread on this PR" surfaces (e.g. a stack's ghost row). */
+  linkedPullRequest?: ThreadLinkedPullRequest | null;
   promotedTo?: ScopedThreadRef | null;
 }
 
@@ -480,6 +485,8 @@ interface ComposerDraftStoreState {
       interactionMode?: ProviderInteractionMode;
     },
   ) => void;
+  /** Sets or clears the pull request a draft will link on promotion. */
+  setDraftThreadLinkedPullRequest: (draftId: DraftId, link: ThreadLinkedPullRequest | null) => void;
   clearProjectDraftThreadId: (projectRef: ScopedProjectRef) => void;
   clearProjectDraftThreadById: (
     projectRef: ScopedProjectRef,
@@ -1520,6 +1527,9 @@ function createDraftThreadState(
     envMode:
       options?.envMode ?? (nextWorktreePath ? "worktree" : (existingThread?.envMode ?? "local")),
     startFromOrigin: nextStartFromOrigin,
+    // A project change invalidates the pending link the same way it does the
+    // branch: the PR belongs to the repository the draft is leaving.
+    linkedPullRequest: projectChanged ? null : (existingThread?.linkedPullRequest ?? null),
     promotedTo: null,
   };
 }
@@ -1552,6 +1562,8 @@ function draftThreadsEqual(left: DraftThreadState | undefined, right: DraftThrea
     left.worktreePath === right.worktreePath &&
     left.envMode === right.envMode &&
     left.startFromOrigin === right.startFromOrigin &&
+    (left.linkedPullRequest?.url ?? null) === (right.linkedPullRequest?.url ?? null) &&
+    (left.linkedPullRequest?.number ?? null) === (right.linkedPullRequest?.number ?? null) &&
     scopedThreadRefsEqual(left.promotedTo, right.promotedTo)
   );
 }
@@ -2393,6 +2405,7 @@ function toHydratedDraftThreadState(
     worktreePath: persistedDraftThread.worktreePath,
     envMode: persistedDraftThread.envMode,
     startFromOrigin: persistedDraftThread.startFromOrigin,
+    linkedPullRequest: persistedDraftThread.linkedPullRequest ?? null,
     promotedTo: persistedDraftThread.promotedTo
       ? scopeThreadRef(
           persistedDraftThread.promotedTo.environmentId as EnvironmentId,
@@ -2569,6 +2582,26 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             draftId,
             options,
           );
+        },
+        setDraftThreadLinkedPullRequest: (draftId, link) => {
+          set((state) => {
+            const existing = state.draftThreadsByThreadKey[draftId];
+            if (!existing) {
+              return state;
+            }
+            if (
+              (existing.linkedPullRequest?.url ?? null) === (link?.url ?? null) &&
+              (existing.linkedPullRequest?.number ?? null) === (link?.number ?? null)
+            ) {
+              return state;
+            }
+            return {
+              draftThreadsByThreadKey: {
+                ...state.draftThreadsByThreadKey,
+                [draftId]: { ...existing, linkedPullRequest: link },
+              },
+            };
+          });
         },
         setDraftThreadContext: (threadRef, options) => {
           const threadKey = resolveComposerDraftKey(get(), threadRef) ?? "";
