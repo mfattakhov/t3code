@@ -724,10 +724,17 @@ export function PullRequestDetailPanel({
   const attachTarget = pullRequestComposerTarget(context, composerDraftTarget);
   const handoffLabels = pullRequestHandoffLabels(attachTarget !== null);
 
-  // Linking from the pull-request side only exists where "this thread" does: beside the thread
-  // whose own pull request this is. A draft composer is not a thread yet, so nothing to pin to.
+  // Linking from the pull-request side needs a real thread to pin, and that is
+  // the open thread — not the handoff attach target. Gating on thread context
+  // would strand the reader: once they unlink, the thread stops matching this
+  // pull request by branch, the panel falls back to page context, and the way
+  // back would vanish with it.
   const attachThreadRef =
-    attachTarget !== null && typeof attachTarget !== "string" ? attachTarget : null;
+    composerDraftTarget !== undefined &&
+    composerDraftTarget !== null &&
+    typeof composerDraftTarget !== "string"
+      ? composerDraftTarget
+      : null;
   const attachThread = useThreadShell(attachThreadRef);
   const { linkPullRequest, unlinkPullRequest } = useThreadPullRequestLinkActions();
   const threadLinkedPullRequest = attachThread?.linkedPullRequest ?? null;
