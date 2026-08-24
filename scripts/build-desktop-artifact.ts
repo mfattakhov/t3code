@@ -2072,7 +2072,11 @@ export const resolveGitHubPublishConfig = Effect.fn("resolveGitHubPublishConfig"
 });
 
 export function resolveDesktopUpdateChannel(version: string): "latest" | "nightly" {
-  return /-nightly\.\d{8}\.\d+$/.test(version) ? "nightly" : "latest";
+  // CI nightlies use `-nightly.<date>.<run-number>`; local builds use
+  // `-<sha>-nightly.<date>` so the built commit rides in the version itself.
+  return /(-nightly\.\d{8}\.\d+|-[0-9a-f]{7,40}-nightly\.\d{8})$/.test(version)
+    ? "nightly"
+    : "latest";
 }
 
 function isDesktopPreviewVersion(version: string): boolean {
