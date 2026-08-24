@@ -1,5 +1,8 @@
 import { scopedThreadKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
-import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
 import type {
   EnvironmentId,
   PullRequestAction,
@@ -8,6 +11,7 @@ import type {
   PullRequestRef,
   PullRequestState,
   ScopedThreadRef,
+  ThreadLinkedPullRequest,
 } from "@t3tools/contracts";
 import {
   ArrowDownUpIcon,
@@ -27,6 +31,7 @@ import {
   GitPullRequestIcon,
   HammerIcon,
   LayersIcon,
+  Link2Icon,
   MessageCircleQuestionIcon,
   MessageSquareIcon,
   LinkIcon,
@@ -36,6 +41,7 @@ import {
   RefreshCwIcon,
   ServerIcon,
   TriangleAlertIcon,
+  UnlinkIcon,
 } from "lucide-react";
 import {
   lazy,
@@ -52,12 +58,13 @@ import {
 import { type DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
 import { useCopyToClipboard, writeTextToClipboard } from "~/hooks/useCopyToClipboard";
+import { useThreadPullRequestLinkActions } from "~/hooks/useThreadPullRequestLink";
 import { changeRequestRepositoryUrl, gitHubPullRequestBrowserUrl } from "~/lib/openPullRequestLink";
 import { usePreparePullRequestThreadAction } from "~/lib/sourceControlActions";
 import { cn } from "~/lib/utils";
 import { readLocalApi } from "~/localApi";
 import type { ReviewCommentContext } from "~/reviewCommentContext";
-import { useProjects } from "~/state/entities";
+import { useProjects, useThreadShell } from "~/state/entities";
 import { useEnvironments } from "~/state/environments";
 import { useEnvironmentQuery } from "~/state/query";
 import { useLiveRefresh } from "~/hooks/useLiveRefresh";
@@ -717,6 +724,55 @@ export function PullRequestDetailPanel({
   const attachTarget = pullRequestComposerTarget(context, composerDraftTarget);
   const handoffLabels = pullRequestHandoffLabels(attachTarget !== null);
 
+  // Linking from the pull-request side only exists where "this thread" does: beside the thread
+  // whose own pull request this is. A draft composer is not a thread yet, so nothing to pin to.
+  const attachThreadRef =
+    attachTarget !== null && typeof attachTarget !== "string" ? attachTarget : null;
+  const attachThread = useThreadShell(attachThreadRef);
+  const { linkPullRequest, unlinkPullRequest } = useThreadPullRequestLinkActions();
+  const threadLinkedPullRequest = attachThread?.linkedPullRequest ?? null;
+  const isLinkedToThisPullRequest =
+    threadLinkedPullRequest !== null &&
+    detail !== null &&
+    threadLinkedPullRequest.number === detail.number &&
+    threadLinkedPullRequest.url === detail.url;
+
+  const linkPullRequestToThread = () => {
+    if (detail === null || attachThreadRef === null) return;
+    const link: ThreadLinkedPullRequest = {
+      projectId: detail.projectId,
+      repository: reference.repository,
+      number: detail.number,
+      url: detail.url,
+    };
+    void linkPullRequest(attachThreadRef, link).then((result) => {
+      if (result._tag === "Failure") {
+        if (!isAtomCommandInterrupted(result)) {
+          toastManager.add({ type: "error", title: "Could not link the pull request" });
+        }
+        return;
+      }
+      toastManager.add({
+        type: "success",
+        title: "Linked to this thread",
+        description: `#${detail.number} now drives this thread's badge and settle-on-merge.`,
+      });
+    });
+  };
+
+  const unlinkPullRequestFromThread = () => {
+    if (attachThreadRef === null) return;
+    void unlinkPullRequest(attachThreadRef).then((result) => {
+      if (result._tag === "Failure") {
+        if (!isAtomCommandInterrupted(result)) {
+          toastManager.add({ type: "error", title: "Could not unlink the pull request" });
+        }
+        return;
+      }
+      toastManager.add({ type: "success", title: "Unlinked from this thread" });
+    });
+  };
+
   const writeTaskToComposer = (target: ScopedThreadRef | DraftId, task: ThreadTask) => {
     const store = useComposerDraftStore.getState();
     const draft = store.getComposerDraft(target);
@@ -1360,6 +1416,22 @@ export function PullRequestDetailPanel({
                     <HammerIcon className="size-3.5" />
                     {handoff === "findings" ? "Preparing..." : handoffLabels.fixFindings}
                   </MenuItem>
+                  {/* Pinning from the pull-request side: where the panel sits beside a thread,
+                      that thread is one press away from following this pull request's state.
+                      Unlink takes the item's place once this is the linked one. */}
+                  {attachThreadRef !== null && detail !== null ? (
+                    isLinkedToThisPullRequest ? (
+                      <MenuItem onClick={unlinkPullRequestFromThread}>
+                        <UnlinkIcon className="size-3.5" />
+                        Unlink PR from this thread
+                      </MenuItem>
+                    ) : (
+                      <MenuItem onClick={linkPullRequestToThread}>
+                        <Link2Icon className="size-3.5" />
+                        Link PR to this thread
+                      </MenuItem>
+                    )
+                  ) : null}
                   {pickableEnvironments.length > 0 ? (
                     <ActOnEnvironmentPicker
                       environments={pickableEnvironments}

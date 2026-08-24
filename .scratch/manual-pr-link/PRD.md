@@ -33,7 +33,8 @@ Persist at most one pull-request identity on the thread, set and cleared by the 
 16. As a user, I do not want creating a PR from the toolbar to auto-link, so a stacked/GitButler flow cannot pin the wrong PR by accident.
 17. As a user, I want the same link/unlink on web, desktop, and mobile (menu + inspector), so remote clients can pin too.
 18. As a user, I want command palette and the thread action menu to both offer Link / Unlink pull request, so I am not stuck in one entry point.
-19. As a maintainer, I want the link stored as a domain fact on the thread, so a restart or another client sees the same pin.
+19. As a user viewing a PR's action menu (the one with Refresh / Ask a question / Explain this PR / Fix findings in this thread), I want a "Link PR to this thread" action just below "Fix findings in this thread", so I can pin the thread from the PR side, not only from the thread side.
+20. As a maintainer, I want the link stored as a domain fact on the thread, so a restart or another client sees the same pin.
 
 ## Implementation Decisions
 
@@ -58,7 +59,7 @@ changeRequestAutoSettles(changeRequestState), then inactivity
 
 **No GitButler product work.** The stored link is what makes GitButler workspaces usable. Do not parse virtual branches or call `but`.
 
-**Entry points.** Link: thread action menu, command palette, thread inspector / PR empty state ("This thread has no pull request linked"), mobile equivalent. Accept the same reference strings `git.resolvePullRequest` already accepts. Unlink next to the badge and in the same menus. Pull requests page may offer "Link to thread…" later; not required if the thread menu can pick from open PRs.
+**Entry points.** Link: thread action menu, command palette, thread inspector / PR empty state ("This thread has no pull request linked"), mobile equivalent, and the PR action menu — a "Link PR to this thread" item directly below "Fix findings in this thread" (with "Unlink PR from this thread" in its place when this thread already links this PR). Accept the same reference strings `git.resolvePullRequest` already accepts. Unlink next to the badge and in the same menus. Pull requests page may offer "Link to thread…" later; not required if the thread menu can pick from open PRs.
 
 **Auto-create PR does not write the link.** The user can link afterwards. If that feels tedious after v1, a follow-up can opt-in auto-link; it is not this spec.
 

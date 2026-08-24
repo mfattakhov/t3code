@@ -259,6 +259,16 @@ export function readEnvironmentSupportsTitleRegeneration(environmentId: Environm
   );
 }
 
+/** Whether the environment's server persists a linked pull request on
+    thread.meta.update. Same version-skew contract as settlement: an older
+    server drops the field, so link/unlink must not be offered. */
+export function readEnvironmentSupportsPullRequestLink(environmentId: EnvironmentId): boolean {
+  return (
+    appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId)?.environment.capabilities
+      .threadPullRequestLinking === true
+  );
+}
+
 /** Whether the environment's server understands thread.pin.reorder (and
     orderKey on thread.pin). Same version-skew contract as settlement. */
 export function readEnvironmentSupportsPinReorder(environmentId: EnvironmentId): boolean {
