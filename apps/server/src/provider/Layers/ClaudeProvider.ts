@@ -42,7 +42,7 @@ import {
 } from "../providerSnapshot.ts";
 import { resolveClaudeSdkExecutablePath } from "../Drivers/ClaudeExecutable.ts";
 import { makeClaudeEnvironment } from "../Drivers/ClaudeHome.ts";
-import { resolveT3ClaudePluginDir } from "../Drivers/ClaudePlugin.ts";
+import { resolveT3ClaudePluginLocation } from "../Drivers/ClaudePlugin.ts";
 import { discoverClaudeSkills } from "../Drivers/ClaudeSkills.ts";
 
 const DEFAULT_CLAUDE_MODEL_CAPABILITIES: ModelCapabilities = createModelCapabilities({
@@ -1048,7 +1048,8 @@ export const resolveClaudeProviderSkills = Effect.fn("resolveClaudeProviderSkill
   cwd: string | undefined,
   environment?: NodeJS.ProcessEnv,
 ): Effect.fn.Return<ReadonlyArray<ServerProviderSkill>, never, FileSystem.FileSystem | Path.Path> {
-  const t3PluginDir = yield* resolveT3ClaudePluginDir();
+  const t3Plugin = yield* resolveT3ClaudePluginLocation();
+  const t3PluginDir = t3Plugin?.pluginDir;
   return yield* discoverClaudeSkills(
     claudeSettings,
     cwd,
