@@ -9,5 +9,6 @@ These are the features re-applied onto a fresh t3code nightly each week. Read `w
 | 2 | [handoff-v1](handoff-v1/PRD.md) | ready-for-agent — after notifications (seed-turn classification) |
 | 3 | [nested-projects](nested-projects/PRD.md) | ready-for-agent |
 | 4 | [manual-pr-link](manual-pr-link/PRD.md) | ready-for-agent |
+| 5 | [claude-project-skills](claude-project-skills/PRD.md) | ready-for-agent |
 
 Notifications and handoff have a working reference in `~/gits/dice`. Nested-projects and manual-pr-link do not — previous week's t3code commit is the only example, if one exists.
