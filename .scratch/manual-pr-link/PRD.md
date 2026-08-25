@@ -1,6 +1,6 @@
 # Manual PR link — pin a thread to a pull request; merge still settles it
 
-Status: ready-for-agent
+Status: landed upstream — fork keeps only the PR-side entry point
 Short: Manual PR link
 
 Today a thread has no stored pull request. Settle-on-merge infers one PR from "this cwd's HEAD equals `thread.branch`, then the latest matching change request". That dies in a GitButler workspace: the local branch is owned by GitButler, several PRs are open from the same checkout, and HEAD is not the PR head. This spec adds one durable, user-set PR link on the thread. Auto-settle uses that remote PR's merged/closed state and ignores local HEAD. Unlinked threads keep today's branch-match. Re-applied each week; no dice reference.
@@ -82,6 +82,9 @@ changeRequestAutoSettles(changeRequestState), then inactivity
 
 ## Further Notes
 
+- **Upstream landed this on 2026-08-24** in `feat: link pull requests to threads (#8160)`: `linkedPullRequest` on the thread (`projectId` / `repository` / `number` / `url`, migration 042), set through `thread.meta.update`, resolved by `useLinkedThreadPullRequest`, feeding `resolveDisplayedThreadPr` on web, mobile, and the settle classification. Do not re-implement the store, the badge, or the settle seam — from the 2026-08-25 port on, the fork drops its own version of this commit and rebases on upstream's.
+- What the fork still carries on top: the "Link PR to this thread" / "Unlink" entry in the PR action menu (`PullRequestDetailPanel`), the `useThreadPullRequestLinkActions` hook and `readEnvironmentSupportsPullRequestLink` capability read the panel and the draft route need, and the stack rail's use of the resolved link. Upstream's shape has no `provider` / `title` / branch fields on the link — build the identity from `detail.projectId` plus the reference's repository.
+- Still missing upstream, if it ever matters again: link from the thread action menu, the command palette, and a picker over open PRs. None of them blocked the fork this week, so none were rebuilt.
 - Weekly application: rebase last week's commit if any; otherwise implement from this spec. No dice original.
 - The GitButler setup that motivated this: one workspace at `~/delta`, local branch owned by GitButler, several opened PRs from that workspace. If a test needs a fixture, that is the picture — not a real `but` binary.
 - Checkout-PR-into-thread (`git.preparePullRequestThread`) is a different flow (sets branch/worktree). It may *offer* to link after checkout, but it must not be the only way to pin a PR, and it must not imply a worktree.
