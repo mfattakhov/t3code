@@ -19,16 +19,23 @@ description: Build a local desktop artifact from the current commit, versioned s
 
 Commit first — the sha in the version has to be the code in the artifact.
 
+The version goes in twice — `--build-version` for Electron, `APP_VERSION` for the web bundle. Set it once and pass both:
+
 ```bash
 export PATH="$PWD/node_modules/.bin:$PATH"   # the script spawns `vp`; without this it dies on `spawn vp ENOENT`
+export APP_VERSION="0.0.34-$(git rev-parse --short=12 HEAD)-nightly.$(date +%Y%m%d)"
 node scripts/build-desktop-artifact.ts --platform mac --target dmg --arch arm64 \
-  --build-version "0.0.34-$(git rev-parse --short=12 HEAD)-nightly.$(date +%Y%m%d)"
+  --build-version "$APP_VERSION"
 ```
+
+`--build-version` alone names the artifact and picks the update channel, while Settings → About renders whatever Vite baked in from `APP_VERSION` — falling back to `apps/web/package.json`, which still holds the last release. Skip the export and the About row reads `0.0.33` on a nightly built from any commit, so the running app cannot name its own source. Only the release workflow rewrites that package.json; a local build has the export and nothing else.
 
 Run it in the background: a full build takes several minutes, and piping it through `tail` hides progress until it ends. `--help` carries the platform, target, and signing flags; local builds stay unsigned.
 
 ## After the build
 
 The artifact lands in `release/` as `T3-Code-<version>-<arch>.dmg`. Confirm the filename carries `-nightly.` — that is the channel check, visible without opening anything.
+
+Confirm the About row too, before handing the dmg over: `grep -rl "<sha12>" apps/web/dist/assets` finds the baked version, and finding nothing means the build ran without `APP_VERSION` and the sha will be invisible in the UI.
 
 Hand the path to the developer and let them install it. Installing replaces the app they are running you from.
