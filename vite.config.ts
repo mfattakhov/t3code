@@ -16,6 +16,9 @@ export default defineConfig({
       "**/dist/**",
       "**/dist-electron/**",
       "**/.{idea,git,cache,output,temp}/**",
+      // Agent worktrees are full checkouts; without this a substring filter
+      // such as `dev-runner.test.ts` also matches their copies.
+      "**/.claude/**",
     ],
     hookTimeout: 60_000,
     testTimeout: 60_000,
