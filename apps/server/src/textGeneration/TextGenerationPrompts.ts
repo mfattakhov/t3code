@@ -218,6 +218,7 @@ export interface ThreadTitlePromptInput {
 // intentionally adds guidance for thread history and the previous title.
 const INITIAL_THREAD_TITLE_PROMPT = `Generate a title that will help the user recognize this T3 Code thread weeks later.
 Return JSON with exactly one key: title.
+Deliver the result only by calling the StructuredOutput tool. Never write the JSON, or any other text, as a prose reply.
 
 Before answering, silently reduce the request to:
 - Subject: What system, feature, or problem is this really about?
@@ -244,6 +245,7 @@ function regenerateThreadTitlePrompt(previousTitle: string): string {
   return `Regenerate the title for an existing T3 Code thread so the user can recognize it weeks later.
 The previous title was ${JSON.stringify(previousTitle)}.
 Return JSON with exactly one key: title.
+Deliver the result only by calling the StructuredOutput tool. Never write the JSON, or any other text, as a prose reply.
 
 Determine the title in this order:
 1. Read the USER messages first. Identify the latest explicit durable goal. The original subject remains the subject until the user clearly changes what the thread is about.
