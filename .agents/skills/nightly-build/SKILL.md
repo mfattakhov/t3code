@@ -19,6 +19,8 @@ description: Build a local desktop artifact from the current commit, versioned s
 
 Commit first — the sha in the version has to be the code in the artifact.
 
+Run `rustup update stable` before building: `native/resource-monitor` compiles against the current stable toolchain, and a stale one fails minutes into the build rather than up front.
+
 The version goes in twice — `--build-version` for Electron, `APP_VERSION` for the web bundle. Set it once and pass both:
 
 ```bash
@@ -35,6 +37,8 @@ Run it in the background: a full build takes several minutes, and piping it thro
 ## After the build
 
 The artifact lands in `release/` as `T3-Code-<version>-<arch>.dmg`. Confirm the filename carries `-nightly.` — that is the channel check, visible without opening anything.
+
+Confirm the Claude plugin shim was unpacked: `test -x "<app>/Contents/Resources/app.asar.unpacked/apps/server/dist/claude-plugin/bin/t3"` (mount the dmg or use the staged `.app` under `release/`). The `t3:handoff` skill spawns that file as a plain process, so a packed-only copy means the skill shows in the picker and does nothing.
 
 Confirm the About row too, before handing the dmg over: `grep -rl "<sha12>" apps/web/dist/assets` finds the baked version, and finding nothing means the build ran without `APP_VERSION` and the sha will be invisible in the UI.
 
