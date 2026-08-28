@@ -66,6 +66,20 @@ Keep durable specs in `.scratch/`. Each week: update to origin/main, then apply 
 - Carrying unrelated local commits, GitButler lane state, or dice-only work.
 - Opening a pull request.
 
+## Rename table
+
+Apply when porting from dice (`~/gits/dice`) to t3code:
+
+| dice | t3code |
+| --- | --- |
+| `@d/`, `@dice/` package scopes | `@t3tools/` |
+| `d:` skill prefix | `t3:` |
+| `D_*` environment variables | `T3_*` |
+| `bin/d` | `bin/t3` |
+| migration numbers | next free number on this week's tree (sort numerically) |
+
+Fetching dice commits: add the remote once (`git remote add dice ~/gits/dice`), then `git fetch dice '+refs/heads/*:refs/remotes/dice/*'`. To cherry-pick a loose SHA that no branch points at, set `git -C ~/gits/dice config uploadpack.allowAnySHA1InWant true` and fetch the SHA directly.
+
 ## Further Notes
 
 - Existing feature specs already say "prefer rebasing; rebuild when conflicts are structural." This document is the index and the conflict rule, so a weekly agent does not have to infer it from four preambles.
