@@ -899,6 +899,69 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
       }),
     );
 
+    // A main checkout has no worktree .t3 to fall back on, so an unset
+    // --home-dir resolves to ~/.t3 — the developer's real database. Refuse
+    // before spawning rather than migrate it under a dev server.
+    it.effect("refuses to start against the shared ~/.t3 without --home-dir", () => {
+      let spawnCount = 0;
+      const spawnerLayer = Layer.succeed(
+        ChildProcessSpawner.ChildProcessSpawner,
+        ChildProcessSpawner.make(() => {
+          spawnCount += 1;
+          return Effect.succeed(mockProcess(0));
+        }),
+      );
+
+      return Effect.gen(function* () {
+        const error = yield* runDevRunnerWithInput({
+          ...devServerInput,
+          mode: "dev",
+          port: undefined,
+          t3Home: undefined,
+        }).pipe(
+          Effect.provide(Layer.mergeAll(emptyConfigLayer, netServiceLayer, spawnerLayer)),
+          Effect.provideService(HostProcessPlatform, "linux"),
+          Effect.provideService(HostProcessEnvironment, {}),
+          Effect.provideService(HostProcessWorkingDirectory, NodeOS.tmpdir()),
+          Effect.flip,
+        );
+
+        if (error._tag !== "DevRunnerSharedHomeError") {
+          assert.fail(`Unexpected error: ${error._tag}`);
+        }
+        assert.equal(error.baseDir, NodePath.join(NodeOS.homedir(), ".t3"));
+        assert.include(error.message, "--home-dir");
+        assert.equal(spawnCount, 0);
+      });
+    });
+
+    it.effect("starts against ~/.t3 when --home-dir names it explicitly", () => {
+      let spawnCount = 0;
+      const spawnerLayer = Layer.succeed(
+        ChildProcessSpawner.ChildProcessSpawner,
+        ChildProcessSpawner.make(() => {
+          spawnCount += 1;
+          return Effect.succeed(mockProcess(0));
+        }),
+      );
+
+      return Effect.gen(function* () {
+        yield* runDevRunnerWithInput({
+          ...devServerInput,
+          mode: "dev",
+          port: undefined,
+          t3Home: NodePath.join(NodeOS.homedir(), ".t3"),
+        }).pipe(
+          Effect.provide(Layer.mergeAll(emptyConfigLayer, netServiceLayer, spawnerLayer)),
+          Effect.provideService(HostProcessPlatform, "linux"),
+          Effect.provideService(HostProcessEnvironment, {}),
+          Effect.provideService(HostProcessWorkingDirectory, NodeOS.tmpdir()),
+        );
+
+        assert.equal(spawnCount, 1);
+      });
+    });
+
     // Sharing dev:desktop would publish a URL whose renderer dials the
     // visitor's own loopback, and would clobber the VITE_DEV_SERVER_URL that
     // Electron loads from. It must decline, not half-work.
@@ -1303,16 +1366,8 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
         }),
       );
 
-      it.effect("leaves the home implicit with no worktree and no ambient value", () =>
-        Effect.gen(function* () {
-          const home = yield* spawnedHome({
-            t3Home: undefined,
-            cwd: NodeOS.tmpdir(),
-            ambientHome: undefined,
-          });
-          assert.equal(home, undefined);
-        }),
-      );
+      // No worktree and no ambient value resolves to ~/.t3, which the runner
+      // refuses — covered by "refuses to start against the shared ~/.t3".
     });
   });
 });

@@ -190,9 +190,21 @@ export class DevRunnerHostNotProxiableError extends Schema.TaggedErrorClass<DevR
   }
 }
 
+export class DevRunnerSharedHomeError extends Schema.TaggedErrorClass<DevRunnerSharedHomeError>()(
+  "DevRunnerSharedHomeError",
+  {
+    baseDir: Schema.String,
+  },
+) {
+  override get message(): string {
+    return `Refusing to start dev against the shared T3 home ${this.baseDir}: a dev server there would read and migrate the real database. Pass --home-dir explicitly, e.g. --home-dir $PWD/.t3, or run from a linked worktree, which defaults to its own .t3.`;
+  }
+}
+
 export const DevRunnerError = Schema.Union([
   DevRunnerConfigurationError,
   DevRunnerHostNotProxiableError,
+  DevRunnerSharedHomeError,
   DevRunnerInvalidPortOffsetError,
   DevRunnerPortExhaustedError,
   DevRunnerProcessError,
@@ -703,7 +715,14 @@ export function runDevRunnerWithInput(input: DevRunnerCliInput) {
       serverOffset !== offset || webOffset !== offset
         ? ` selectedOffset(server=${serverOffset},web=${webOffset})`
         : "";
-    const baseDir = env.T3CODE_HOME ?? (yield* DEFAULT_T3_HOME);
+    const defaultHome = yield* DEFAULT_T3_HOME;
+    const baseDir = env.T3CODE_HOME ?? defaultHome;
+    // Only an explicit --home-dir may point dev at ~/.t3. Landing there by
+    // default (main checkout, no ambient override) would run migrations against
+    // the developer's real data, so refuse before anything is spawned.
+    if (!input.t3Home?.trim() && baseDir === defaultHome) {
+      return yield* new DevRunnerSharedHomeError({ baseDir });
+    }
 
     yield* Effect.logInfo(
       `[dev-runner] mode=${input.mode} source=${source}${selectionSuffix} serverPort=${String(env.T3CODE_PORT)} webPort=${String(env.PORT)} baseDir=${baseDir}`,
