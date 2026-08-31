@@ -79,6 +79,11 @@ interface RightPanelTabsProps {
   diffAvailable: boolean;
   filesAvailable: boolean;
   pullRequestAvailable: boolean;
+  /**
+   * "link" where the thread has no pull request of its own to open: the entry then asks which one
+   * to pin instead of opening a surface, so its copy has to say so.
+   */
+  pullRequestAction?: "open" | "link";
   agentsAvailable: boolean;
   pullRequestStatuses?: Readonly<Record<string, PullRequestTabStatus>>;
   /** Running + waiting subagents; badges the Agents card in the empty state. */
@@ -99,7 +104,7 @@ const SURFACE_DISABLED_REASONS = {
   terminal: "Terminal surfaces are only available from a project thread.",
   files: "Files are only available when a project is open.",
   diff: "Diff is only available for server threads in Git repositories.",
-  pullRequest: "This thread's branch has no pull request yet.",
+  pullRequest: "Pull requests need a project on a remote repository.",
   agents: "Agents are only available from a thread.",
 } as const;
 
@@ -121,7 +126,7 @@ const SURFACE_UNAVAILABLE_HINTS = {
   terminal: "Available when a project is open.",
   files: "Available when a project is open.",
   diff: "Available for Git repositories.",
-  pullRequest: "No pull request on this branch yet.",
+  pullRequest: "Available with a remote repository.",
   agents: "Available from a thread.",
 } as const;
 
@@ -257,6 +262,7 @@ function RightPanelEmptyState(props: {
   diffAvailable: boolean;
   filesAvailable: boolean;
   pullRequestAvailable: boolean;
+  pullRequestAction: "open" | "link";
   agentsAvailable: boolean;
   liveAgentCount: number;
 }) {
@@ -305,8 +311,11 @@ function RightPanelEmptyState(props: {
       badgeCount: 0,
     },
     {
-      label: "Pull request",
-      description: "Open this branch's pull request.",
+      label: props.pullRequestAction === "link" ? "Link pull request" : "Pull request",
+      description:
+        props.pullRequestAction === "link"
+          ? "Pin this thread to a pull request."
+          : "Open this branch's pull request.",
       icon: GitPullRequest,
       shortcut: "P",
       available: props.pullRequestAvailable,
@@ -636,7 +645,7 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
       onClick: props.onAddDiff,
     },
     {
-      label: "Pull request",
+      label: props.pullRequestAction === "link" ? "Link pull request" : "Pull request",
       icon: GitPullRequest,
       shortcut: "P",
       available: props.pullRequestAvailable,
@@ -943,6 +952,7 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
             diffAvailable={props.diffAvailable}
             filesAvailable={props.filesAvailable}
             pullRequestAvailable={props.pullRequestAvailable}
+            pullRequestAction={props.pullRequestAction ?? "open"}
             agentsAvailable={props.agentsAvailable}
             liveAgentCount={props.liveAgentCount}
           />

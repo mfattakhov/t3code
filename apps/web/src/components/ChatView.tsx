@@ -290,6 +290,7 @@ import { ChatComposer, type ChatComposerHandle } from "./chat/ChatComposer";
 import { DraftHeroHeadline } from "./chat/DraftHeroHeadline";
 import { ExpandedImageDialog } from "./chat/ExpandedImageDialog";
 import { PullRequestThreadDialog } from "./PullRequestThreadDialog";
+import { LinkThreadPullRequestDialog } from "./pullRequest/LinkThreadPullRequestDialog";
 import { MessagesTimeline } from "./chat/MessagesTimeline";
 import { resolveTimelineIsAtEnd } from "./chat/MessagesTimeline.logic";
 import { ChatHeader } from "./chat/ChatHeader";
@@ -4629,14 +4630,29 @@ function ChatViewContent(props: ChatViewProps) {
       },
     );
   }, [activeThreadReferenceCopyTarget]);
-  // The right panel offers the thread's own change request, so it can only offer it once the
-  // branch has one; until then the picker says so rather than opening an empty panel.
+  // The right panel offers the thread's own change request. Where the thread has none to guess —
+  // a GitButler workspace, a pull request opened from another checkout — the same card asks which
+  // one to pin rather than standing there disabled with nothing to do about it.
+  const canLinkThreadPullRequest =
+    supportsPullRequests &&
+    serverConfig?.environment.capabilities.threadPullRequestLinking === true &&
+    isServerThread &&
+    activeThreadRef !== null &&
+    activeProject !== null &&
+    threadRepository !== null;
+  const [linkPullRequestDialogOpen, setLinkPullRequestDialogOpen] = useState(false);
   const addPullRequestSurface = useCallback(() => {
-    if (activeThreadPr === null) return;
-    openThreadPullRequest(activeThreadPr.number);
-  }, [activeThreadPr, openThreadPullRequest]);
+    if (activeThreadPr !== null) {
+      openThreadPullRequest(activeThreadPr.number);
+      return;
+    }
+    if (canLinkThreadPullRequest) setLinkPullRequestDialogOpen(true);
+  }, [activeThreadPr, canLinkThreadPullRequest, openThreadPullRequest]);
   const pullRequestSurfaceAvailable =
-    supportsPullRequests && activeThreadPr !== null && threadRepository !== null;
+    supportsPullRequests &&
+    threadRepository !== null &&
+    (activeThreadPr !== null || canLinkThreadPullRequest);
+  const pullRequestSurfaceAction = activeThreadPr === null ? "link" : "open";
   const supportsSettlement = serverConfig?.environment.capabilities.threadSettlement === true;
   const supportsSnooze = serverConfig?.environment.capabilities.threadSnooze === true;
   const supportsPinning = serverConfig?.environment.capabilities.threadPinning === true;
@@ -7519,6 +7535,27 @@ function ChatViewContent(props: ChatViewProps) {
                 onPrepared={handlePreparedPullRequestThread}
               />
             ) : null}
+
+            {linkPullRequestDialogOpen && activeThreadRef !== null ? (
+              <LinkThreadPullRequestDialog
+                open
+                onOpenChange={(open) => setLinkPullRequestDialogOpen(open)}
+                threadRef={activeThreadRef}
+                environmentId={activeThreadRef.environmentId}
+                projectId={activeProject?.id ?? null}
+                projectRepository={threadRepository}
+                cwd={activeProject?.workspaceRoot ?? null}
+                // Opened from the stored link rather than through the thread's own resolution:
+                // the projection has not necessarily caught up the moment the command returns.
+                onLinked={(link) =>
+                  useRightPanelStore.getState().openPullRequest(activeThreadRef, {
+                    projectId: link.projectId,
+                    repository: link.repository,
+                    number: link.number,
+                  })
+                }
+              />
+            ) : null}
           </div>
           {/* end chat column */}
         </div>
@@ -7572,6 +7609,7 @@ function ChatViewContent(props: ChatViewProps) {
           diffAvailable={isServerThread && isGitRepo}
           filesAvailable={activeProject !== null}
           pullRequestAvailable={pullRequestSurfaceAvailable}
+          pullRequestAction={pullRequestSurfaceAction}
           agentsAvailable
           pullRequestStatuses={pullRequestTabStatuses}
           liveAgentCount={agentPanelModel.liveCount}
@@ -7612,6 +7650,7 @@ function ChatViewContent(props: ChatViewProps) {
             diffAvailable={isServerThread && isGitRepo}
             filesAvailable={activeProject !== null}
             pullRequestAvailable={pullRequestSurfaceAvailable}
+            pullRequestAction={pullRequestSurfaceAction}
             agentsAvailable
             pullRequestStatuses={pullRequestTabStatuses}
             liveAgentCount={agentPanelModel.liveCount}
