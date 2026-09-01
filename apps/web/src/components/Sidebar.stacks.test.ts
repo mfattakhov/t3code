@@ -2,7 +2,8 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   planActiveThreadsWithStacks,
   sidebarStackProjectKey,
-  stackOpenPrListProjectRefs,
+  stackHeadRefLookups,
+  type SidebarStackPrBacking,
   type SidebarStackPullRequest,
 } from "./Sidebar.stacks";
 
@@ -57,28 +58,69 @@ const displayed = new Map([
   [keyOf(tBase), base],
 ]);
 
-describe("stackOpenPrListProjectRefs", () => {
-  it("selects only projects with at least two open-PR threads", () => {
-    const refs = stackOpenPrListProjectRefs({
-      activeThreads,
+const backingOf = (entries: ReadonlyArray<readonly [number, SidebarStackPrBacking]>) =>
+  new Map([[projectKey, new Map(entries)]]);
+
+describe("stackHeadRefLookups", () => {
+  const lookups = (found: readonly SidebarStackPullRequest[] = []) =>
+    stackHeadRefLookups({
+      activeThreads: [tTop, tWork, tUnrelated, tMid, tBase],
       threadKeyOf: keyOf,
       displayedOpenPrByThreadKey: displayed,
+      foundPrsByProjectKey: new Map([[projectKey, found]]),
     });
-    expect(refs).toEqual([{ environmentId: "env1", projectId: "p1" }]);
 
-    const single = stackOpenPrListProjectRefs({
-      activeThreads: [tTop, tWork],
+  it("asks only for base refs nothing known already sits under", () => {
+    // #25448 sits on feat/tour-codes, which nothing known supplies, so it is
+    // asked for. #25356 sits on feat/base, which #25312's own head supplies —
+    // that link is already drawn and costs no read.
+    expect(lookups().map((lookup) => lookup.headRef)).toEqual(["feat/tour-codes", "main"]);
+  });
+
+  it("stops asking for a ref once an answer supplies it", () => {
+    // #25390 answers feat/tour-codes and sits on feat/units, which #25356
+    // already supplies — so the chain is closed and only the trunk dangles.
+    expect(lookups([ghost]).map((lookup) => lookup.headRef)).toEqual(["main"]);
+  });
+
+  it("carries the project ref and skips projects with no open-PR thread", () => {
+    const refs = stackHeadRefLookups({
+      activeThreads: [tWork],
+      threadKeyOf: keyOf,
+      displayedOpenPrByThreadKey: displayed,
+      foundPrsByProjectKey: new Map(),
+    });
+    expect(refs).toEqual([]);
+
+    const single = stackHeadRefLookups({
+      activeThreads: [tTop],
       threadKeyOf: keyOf,
       displayedOpenPrByThreadKey: new Map([[keyOf(tTop), top]]),
+      foundPrsByProjectKey: new Map(),
     });
-    expect(single).toEqual([]);
+    expect(single).toEqual([
+      { environmentId: "env1", projectId: "p1", headRef: "feat/tour-codes" },
+    ]);
+  });
+
+  it("caps the reads one project can cost", () => {
+    expect(lookups().length).toBe(2);
+    expect(
+      stackHeadRefLookups({
+        activeThreads: [tTop, tWork, tUnrelated, tMid, tBase],
+        threadKeyOf: keyOf,
+        displayedOpenPrByThreadKey: displayed,
+        foundPrsByProjectKey: new Map(),
+        maxPerProject: 1,
+      }),
+    ).toHaveLength(1);
   });
 });
 
 describe("planActiveThreadsWithStacks", () => {
   const plan = (options?: {
     openPrs?: readonly SidebarStackPullRequest[];
-    backed?: ReadonlySet<number>;
+    backing?: ReadonlyArray<readonly [number, SidebarStackPrBacking]>;
     threads?: readonly TestThread[];
     displayedPrs?: ReadonlyMap<string, SidebarStackPullRequest>;
   }) =>
@@ -87,9 +129,7 @@ describe("planActiveThreadsWithStacks", () => {
       threadKeyOf: keyOf,
       displayedOpenPrByThreadKey: options?.displayedPrs ?? displayed,
       openPrsByProjectKey: new Map([[projectKey, options?.openPrs ?? []]]),
-      threadBackedPrNumbersByProjectKey: new Map(
-        options?.backed ? [[projectKey, options.backed]] : [],
-      ),
+      threadBackingByProjectKey: backingOf(options?.backing ?? []),
     });
 
   it("groups directly chained threads into one stack, top of stack first", () => {
@@ -127,11 +167,40 @@ describe("planActiveThreadsWithStacks", () => {
     expect(threadIds).toEqual(["t-work", "t-25366"]);
   });
 
-  it("omits PRs backed by threads outside the active section instead of ghosting them", () => {
-    const items = plan({ openPrs: [ghost], backed: new Set([25390]) });
+  it("omits PRs a pinned or snoozed thread drives instead of ghosting them", () => {
+    const items = plan({ openPrs: [ghost], backing: [[25390, "held"]] });
     const stack = items.find((item) => item.kind === "stack");
     if (stack?.kind !== "stack") throw new Error("expected stack");
     expect(stack.group.entries.map((entry) => entry.pr.number)).toEqual([25448, 25356, 25312]);
+  });
+
+  it("ghosts a PR whose thread has settled, and marks the row as settled", () => {
+    const items = plan({ openPrs: [ghost], backing: [[25390, "settled"]] });
+    const stack = items.find((item) => item.kind === "stack");
+    if (stack?.kind !== "stack") throw new Error("expected stack");
+    expect(stack.group.entries.map((entry) => entry.pr.number)).toEqual([
+      25448, 25390, 25356, 25312,
+    ]);
+    expect(stack.group.entries.map((entry) => entry.settled)).toEqual([false, true, false, false]);
+  });
+
+  it("keeps a two-PR stack drawn after one of its threads settles", () => {
+    // The motivating regression: settling the base thread used to drop the
+    // group entirely, leaving the top PR as a lone row with no way back.
+    const items = plan({
+      threads: [tMid, tWork],
+      displayedPrs: new Map([[keyOf(tMid), mid]]),
+      openPrs: [base],
+      backing: [[base.number, "settled"]],
+    });
+    const stack = items.find((item) => item.kind === "stack");
+    if (stack?.kind !== "stack") throw new Error("expected stack");
+    expect(stack.group.entries.map((entry) => [entry.pr.number, entry.thread?.id ?? null])).toEqual(
+      [
+        [25356, "t-25356"],
+        [25312, null],
+      ],
+    );
   });
 
   it("yields two groups for two independent chains", () => {
@@ -150,7 +219,7 @@ describe("planActiveThreadsWithStacks", () => {
     expect(items.filter((item) => item.kind === "stack")).toHaveLength(2);
   });
 
-  it("requires at least two thread-backed PRs per group", () => {
+  it("requires two worked PRs per group: a lone thread grows no rail of ghosts", () => {
     const items = plan({
       threads: [tTop, tWork],
       displayedPrs: new Map([[keyOf(tTop), top]]),
@@ -186,7 +255,7 @@ describe("planActiveThreadsWithStacks", () => {
         [keyOf(tOther), pr(99, "feat/tour-codes", "main")],
       ]),
       openPrsByProjectKey: new Map(),
-      threadBackedPrNumbersByProjectKey: new Map(),
+      threadBackingByProjectKey: new Map(),
     });
     expect(items.every((item) => item.kind === "thread")).toBe(true);
   });

@@ -645,6 +645,7 @@ function filterQualifiers(
     ...(filters.checks === undefined
       ? []
       : [`status:${filters.checks === "passing" ? "success" : "failure"}`]),
+    ...(filters.headRef === undefined ? [] : [`head:${qualifierValue(filters.headRef)}`]),
   ];
 }
 
@@ -675,7 +676,8 @@ function matchesFilters(
     (filters.excludedLabels === undefined || !filters.excludedLabels.some(holds)) &&
     (filters.author === undefined ||
       item.author?.login.toLowerCase() ===
-        resolvePullRequestAuthorFilter(filters.author, viewer).toLowerCase())
+        resolvePullRequestAuthorFilter(filters.author, viewer).toLowerCase()) &&
+    (filters.headRef === undefined || item.headBranch === filters.headRef)
   );
 }
 
@@ -719,6 +721,11 @@ function involvementArgs(input: {
       ];
   return [
     ...(input.involvement === "authored" ? ["--author", input.viewer] : []),
+    // The fallback read has no search to carry qualifiers, but `--head` is a flag of its own, so
+    // a stack walk stays exact there rather than hoping the branch sits inside the scanned window.
+    ...(!input.sorted && input.filters?.headRef !== undefined
+      ? ["--head", input.filters.headRef]
+      : []),
     ...(searchTerms.length > 0 ? ["--search", searchTerms.join(" ")] : []),
   ];
 }

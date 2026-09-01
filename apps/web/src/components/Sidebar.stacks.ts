@@ -5,9 +5,10 @@ import type { ThreadLinkedPullRequest } from "@t3tools/contracts";
  *
  * A stack is a chain of open PRs in one project where each PR's base ref is
  * another's head ref (the GitButler / stacked-PR workflow). Threads whose
- * displayed PRs chain render as one group; chain positions whose PR has no
- * thread anywhere render as slim ghost entries inside the group. Everything
- * here works on data the sidebar already holds — no requests, no effects.
+ * displayed PRs chain render as one group; chain positions no active thread
+ * drives render as slim ghost entries inside the group, whether they never had
+ * a thread or their thread has settled. Everything here works on data the
+ * sidebar already holds — no requests, no effects.
  */
 
 export interface SidebarStackPullRequest {
@@ -27,10 +28,22 @@ interface StackThreadShape {
   readonly id: string;
 }
 
+/** Why a chain position carries no card in the active section. */
+export type SidebarStackPrBacking =
+  /** A settled thread drove it. The chain still shows the position as a ghost:
+      settling means "done with it for now", not "never offer it again". */
+  | "settled"
+  /** A pinned or snoozed thread drives it. That section renders the thread, so
+      the rail skips the position entirely. */
+  | "held";
+
 export interface SidebarStackEntry<T extends StackThreadShape> {
   readonly pr: SidebarStackPullRequest;
-  /** null = ghost: the PR exists on the host but no visible thread drives it. */
+  /** null = ghost: no thread in the active section drives this PR. */
   readonly thread: T | null;
+  /** Ghosts only: a settled thread drove this PR, so the row says so instead
+      of claiming the PR was never worked. */
+  readonly settled: boolean;
 }
 
 export interface SidebarStackGroupModel<T extends StackThreadShape> {
@@ -53,28 +66,60 @@ export function sidebarStackProjectKey(ref: {
   return `${ref.environmentId}:${ref.projectId}`;
 }
 
-/** Projects whose active threads display ≥2 open PRs — the only ones worth an
-    open-PR list read for ghost discovery. Sorted for a stable query key. */
-export function stackOpenPrListProjectRefs<T extends StackThreadShape>(input: {
+/**
+ * The head refs worth asking a host about, per project: the base ref of every chain member the
+ * sidebar already knows that nothing it knows already sits under. Asking for a branch by name
+ * costs one row, where finding the same change request in a listing costs however deep it
+ * happens to sit — on a busy repository, deeper than any listing a sidebar should read.
+ *
+ * Answers feed back in through `foundPrsByProjectKey`, so a chain resolves a step per round and
+ * stops as soon as nothing dangles. Sorted for stable query keys, and capped per project so a
+ * repository whose refs disagree costs a bounded number of reads.
+ */
+export function stackHeadRefLookups<T extends StackThreadShape>(input: {
   readonly activeThreads: readonly T[];
   readonly threadKeyOf: (thread: T) => string;
   readonly displayedOpenPrByThreadKey: ReadonlyMap<string, SidebarStackPullRequest>;
-}): Array<{ environmentId: T["environmentId"]; projectId: T["projectId"] }> {
-  const counts = new Map<string, { thread: T; count: number }>();
+  /** What earlier rounds turned up, per project key. */
+  readonly foundPrsByProjectKey: ReadonlyMap<string, readonly SidebarStackPullRequest[]>;
+  readonly maxPerProject?: number;
+}): Array<{
+  environmentId: T["environmentId"];
+  projectId: T["projectId"];
+  headRef: string;
+}> {
+  const byProject = new Map<string, { thread: T; prs: SidebarStackPullRequest[] }>();
   for (const thread of input.activeThreads) {
-    if (!input.displayedOpenPrByThreadKey.has(input.threadKeyOf(thread))) continue;
+    const pr = input.displayedOpenPrByThreadKey.get(input.threadKeyOf(thread));
+    if (pr === undefined) continue;
     const projectKey = sidebarStackProjectKey(thread);
-    const existing = counts.get(projectKey);
-    if (existing) existing.count += 1;
-    else counts.set(projectKey, { thread, count: 1 });
+    const existing = byProject.get(projectKey);
+    if (existing) existing.prs.push(pr);
+    else byProject.set(projectKey, { thread, prs: [pr] });
   }
-  return [...counts.entries()]
-    .filter(([, value]) => value.count >= 2)
-    .sort(([left], [right]) => left.localeCompare(right))
-    .map(([, value]) => ({
-      environmentId: value.thread.environmentId,
-      projectId: value.thread.projectId,
-    }));
+
+  const lookups: Array<{
+    environmentId: T["environmentId"];
+    projectId: T["projectId"];
+    headRef: string;
+  }> = [];
+  for (const [projectKey, project] of [...byProject.entries()].sort(([left], [right]) =>
+    left.localeCompare(right),
+  )) {
+    const known = [...project.prs, ...(input.foundPrsByProjectKey.get(projectKey) ?? [])];
+    const headRefs = new Set(known.map((pr) => pr.headRef));
+    const dangling = [...new Set(known.map((pr) => pr.baseRef))]
+      .filter((baseRef) => !headRefs.has(baseRef))
+      .sort();
+    for (const headRef of dangling.slice(0, input.maxPerProject ?? 4)) {
+      lookups.push({
+        environmentId: project.thread.environmentId,
+        projectId: project.thread.projectId,
+        headRef,
+      });
+    }
+  }
+  return lookups;
 }
 
 interface StackMember<T extends StackThreadShape> {
@@ -88,12 +133,14 @@ export function planActiveThreadsWithStacks<T extends StackThreadShape>(input: {
   readonly threadKeyOf: (thread: T) => string;
   /** Each active thread's displayed pull request, open state only. */
   readonly displayedOpenPrByThreadKey: ReadonlyMap<string, SidebarStackPullRequest>;
-  /** Open PRs per project key (ghost candidates), from the open-PR list. */
+  /** Open PRs per project key (ghost candidates), from the head-ref lookups. */
   readonly openPrsByProjectKey: ReadonlyMap<string, readonly SidebarStackPullRequest[]>;
-  /** PR numbers displayed by ANY visible thread (pinned/snoozed/settled
-      included), per project key. Suppresses ghosts for PRs that already have
-      a thread outside the active section. */
-  readonly threadBackedPrNumbersByProjectKey: ReadonlyMap<string, ReadonlySet<number>>;
+  /** How open PRs outside the active section are backed by a visible thread,
+      per project key. Decides whether a chain position is skipped or ghosted. */
+  readonly threadBackingByProjectKey: ReadonlyMap<
+    string,
+    ReadonlyMap<number, SidebarStackPrBacking>
+  >;
 }): Array<SidebarActiveListItem<T>> {
   const nodesByProject = new Map<string, Array<{ thread: T; threadKey: string }>>();
   for (const thread of input.activeThreads) {
@@ -109,7 +156,10 @@ export function planActiveThreadsWithStacks<T extends StackThreadShape>(input: {
   const groupedThreadKeys = new Set<string>();
 
   for (const [projectKey, nodes] of nodesByProject) {
-    if (nodes.length < 2) continue;
+    // One active thread is enough to reach a chain; whether the chain is worth
+    // drawing is decided per component, once its members are known.
+    if (nodes.length === 0) continue;
+    const backingByNumber = input.threadBackingByProjectKey.get(projectKey);
     // Membership: active threads' PRs win over list entries with the same
     // number, so a slightly stale list can never demote a thread to a ghost.
     const members = new Map<number, StackMember<T>>();
@@ -163,7 +213,6 @@ export function planActiveThreadsWithStacks<T extends StackThreadShape>(input: {
       const threadMembers = component
         .map((number) => members.get(number))
         .filter((member): member is StackMember<T> => member?.thread != null);
-      if (threadMembers.length < 2) continue;
 
       // Depth from the base (0), walking baseRef links; cycles bottom out at 0.
       const depthCache = new Map<number, number>();
@@ -192,19 +241,25 @@ export function planActiveThreadsWithStacks<T extends StackThreadShape>(input: {
         return depthCache.get(start) ?? 0;
       };
 
-      const backedNumbers = input.threadBackedPrNumbersByProjectKey.get(projectKey);
       const entries = component
         .map((number) => members.get(number))
         .filter((member): member is StackMember<T> => member !== undefined)
-        // A PR driven by a pinned/snoozed/settled thread is neither a card
-        // here nor a ghost: it renders in its own section and the rail
-        // simply skips it.
-        .filter((member) => member.thread !== null || backedNumbers?.has(member.pr.number) !== true)
+        .filter(
+          (member) => member.thread !== null || backingByNumber?.get(member.pr.number) !== "held",
+        )
         .sort((left, right) => {
           const depthDelta = depthOf(right.pr.number) - depthOf(left.pr.number);
           return depthDelta !== 0 ? depthDelta : right.pr.number - left.pr.number;
         })
-        .map((member) => ({ pr: member.pr, thread: member.thread }));
+        .map((member) => ({
+          pr: member.pr,
+          thread: member.thread,
+          settled: member.thread === null && backingByNumber?.get(member.pr.number) === "settled",
+        }));
+      // A rail is worth drawing once two positions have a thread behind them,
+      // live or settled. Without that floor an ordinary thread would sprout a
+      // rail of whatever open PRs happen to share its base ref.
+      if (entries.filter((entry) => entry.thread !== null || entry.settled).length < 2) continue;
 
       const componentNumbers = new Set(component);
       const anchorNode = nodes.find((node) => {

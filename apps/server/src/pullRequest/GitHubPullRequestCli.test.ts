@@ -614,6 +614,61 @@ layer("GitHubPullRequestCli.layer", (it) => {
     }),
   );
 
+  it.effect("asks for a head ref by name, which is how a stack is walked", () =>
+    Effect.gen(function* () {
+      mockedExecute.mockReturnValue(Effect.succeed(output("[]")));
+      const cli = yield* GitHubPullRequestCli.GitHubPullRequestCli;
+
+      yield* cli.listPullRequests({
+        cwd: "/w",
+        repository: "acme/web",
+        host: "github.com",
+        state: "open",
+        involvement: "all",
+        viewer: "bilal",
+        limit: 1,
+        filters: { headRef: "feat/units" },
+      });
+
+      expect(searchOfCall(0)).toBe('head:"feat/units" sort:updated-desc');
+    }),
+  );
+
+  it.effect("narrows the search-free fallback by head ref with gh's own flag", () =>
+    Effect.gen(function* () {
+      mockedExecute.mockReturnValueOnce(Effect.succeed(output("[]")));
+      mockedExecute.mockReturnValueOnce(
+        Effect.succeed(
+          output(
+            pullRequests(2, 1, (number) => ({
+              state: "OPEN",
+              headRefName: number === 1 ? "feat/units" : "feat/other",
+            })),
+          ),
+        ),
+      );
+      const cli = yield* GitHubPullRequestCli.GitHubPullRequestCli;
+
+      const batch = yield* cli.listPullRequests({
+        cwd: "/w",
+        repository: "acme/web",
+        host: "github.com",
+        state: "open",
+        involvement: "all",
+        viewer: "bilal",
+        limit: 10,
+        filters: { headRef: "feat/units" },
+      });
+
+      // The flag narrows the read, and the local match keeps the answer honest for a gh old
+      // enough to ignore it — a row on another branch is not the one below anything.
+      expect(callAt(1).args).toContain("--head");
+      expect(callAt(1).args).toContain("feat/units");
+      expect(searchOfCall(1)).toBeUndefined();
+      expect(batch.items.map((item) => item.number)).toEqual([1]);
+    }),
+  );
+
   it.effect("sends one label qualifier per group, its names joined the way GitHub ors them", () =>
     Effect.gen(function* () {
       mockedExecute.mockReturnValue(Effect.succeed(output("[]")));

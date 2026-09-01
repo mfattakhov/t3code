@@ -2368,6 +2368,31 @@ it.effect("a listing narrowed to some projects is its own cache entry", () =>
   }),
 );
 
+it.effect("a listing narrowed to a head ref is its own cache entry, and reaches the host", () =>
+  Effect.gen(function* () {
+    const asked: Array<string | undefined> = [];
+    const service = yield* makeService({
+      projects: [project({ id: "p1", title: "web", workspaceRoot: "/a", repository: "acme/web" })],
+      providers: [
+        fakeProvider("github", {
+          listChangeRequests: (input) => {
+            asked.push(input.filters?.headRef);
+            return Effect.succeed({ items: [], truncated: false, continues: false });
+          },
+        }),
+      ],
+    });
+
+    // Walking a stack asks for one branch after another, so a key that dropped the ref would
+    // serve every step the first step's answer.
+    yield* service.list({ state: "open", filters: { headRef: "feat/units" } });
+    yield* service.list({ state: "open", filters: { headRef: "feat/base" } });
+    yield* service.list({ state: "open", filters: { headRef: "feat/units" } });
+
+    assert.deepStrictEqual(asked, ["feat/units", "feat/base"]);
+  }),
+);
+
 it.effect("an explicit invalidation makes the next listing ask the host again", () =>
   Effect.gen(function* () {
     let hostCalls = 0;

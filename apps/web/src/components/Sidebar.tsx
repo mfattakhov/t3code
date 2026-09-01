@@ -168,8 +168,9 @@ import {
 import {
   planActiveThreadsWithStacks,
   sidebarStackProjectKey,
-  stackOpenPrListProjectRefs,
+  stackHeadRefLookups,
   type SidebarStackGroupModel,
+  type SidebarStackPrBacking,
   type SidebarStackPullRequest,
 } from "./Sidebar.stacks";
 import { usePullRequestList } from "../state/pullRequests";
@@ -1647,6 +1648,9 @@ function latestTurnDiff(
 const sidebarThreadKeyOf = (thread: EnvironmentThreadShell): string =>
   scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
 
+/** How many chain rows one project's head-ref lookups may accumulate. */
+const STACK_CHAIN_PR_LIMIT = 12;
+
 // Stack-group row heights, used to place rail ticks. The row <li>s
 // paint-contain themselves ([content-visibility:auto]), so a tick inside a
 // row could never reach out to the rail — the group draws all ticks from the
@@ -1659,8 +1663,9 @@ const STACK_ROW_GAP_PX = 1; // gap-px
 /**
  * One pull-request stack in the active section: header, vertical rail at the
  * row content inset, member thread cards top-of-stack first, and slim ghost
- * rows for stack PRs no visible thread drives. Clicking a ghost opens a new
- * draft thread that links the PR on promotion.
+ * rows for stack PRs no active thread drives — never worked, or worked by a
+ * thread that has settled. Clicking a ghost opens a new draft thread that
+ * links the PR on promotion.
  */
 function SidebarStackGroupItem(props: {
   group: SidebarStackGroupModel<EnvironmentThreadShell>;
@@ -1702,17 +1707,21 @@ function SidebarStackGroupItem(props: {
                 <button
                   type="button"
                   data-testid="sidebar-stack-ghost"
-                  aria-label={`Open a new thread on pull request #${entry.pr.number}`}
+                  aria-label={`Start a new thread on pull request #${entry.pr.number}`}
                   onClick={() => {
                     if (entry.pr.link) props.onGhostClick(group.anchor, entry.pr.link);
                   }}
                   className="flex h-8 w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-[var(--sidebar-row-content-inset)] text-left text-xs text-secondary-label/70 hover:bg-sidebar-row-hover"
                 >
-                  <span className="shrink-0 text-emerald-600/70 tabular-nums dark:text-emerald-400/70">
+                  {/* The same open-change-request green the cards wear, so one rail reads as
+                      one thing: a lighter step here looked like a different kind of row. */}
+                  <span className="shrink-0 text-emerald-600 tabular-nums dark:text-emerald-300/90">
                     #{entry.pr.number}
                   </span>
                   <span className="min-w-0 flex-1 truncate">{entry.pr.title}</span>
-                  <span className="shrink-0 text-[10px] text-secondary-label/50">no thread</span>
+                  <span className="shrink-0 text-[10px] text-secondary-label/50">
+                    {entry.settled ? "settled" : "no thread"}
+                  </span>
                 </button>
               </li>
             ),
@@ -2433,23 +2442,54 @@ export default function Sidebar() {
     }
     return map;
   }, [displayedPrByThreadKey]);
-  // Ghost discovery costs one open-PR list read per project that can
-  // actually hold a stack, byte-identical to LinkPullRequestDialog's input so
-  // the sidebar, the dialog, and the pull requests page share one cache entry.
+  // Chain positions whose thread lives outside the active section: settled
+  // ones stay visible as ghosts so a new session can pick the PR back up,
+  // pinned and snoozed ones are skipped because their own section shows them.
+  // Archived threads appear in no partition and so hold no position.
+  const threadBackingByProjectKey = useMemo(() => {
+    const map = new Map<string, Map<number, SidebarStackPrBacking>>();
+    const record = (thread: EnvironmentThreadShell, backing: SidebarStackPrBacking) => {
+      const pr = displayedOpenPrByThreadKey.get(sidebarThreadKeyOf(thread));
+      if (pr === undefined) return;
+      const projectKey = sidebarStackProjectKey(thread);
+      const numbers = map.get(projectKey) ?? new Map<number, SidebarStackPrBacking>();
+      numbers.set(pr.number, backing);
+      map.set(projectKey, numbers);
+    };
+    for (const thread of settledThreads) record(thread, "settled");
+    for (const thread of pinnedThreads) record(thread, "held");
+    for (const thread of snoozedThreads) record(thread, "held");
+    return map;
+  }, [displayedOpenPrByThreadKey, pinnedThreads, settledThreads, snoozedThreads]);
+  // Ghost discovery asks each host for the branch a chain member sits on, one
+  // row per ref, rather than reading a listing deep enough to happen to
+  // contain it: on a busy monorepo the pull request below a thread's own can
+  // sit fifty rows down, past where any sidebar-sized listing reaches. Each
+  // answer feeds the next round through stackChainPrsByProjectKey, so a chain
+  // resolves a step at a time and stops once nothing dangles.
+  const [stackChainPrsByProjectKey, setStackChainPrsByProjectKey] = useState<
+    ReadonlyMap<string, readonly SidebarStackPullRequest[]>
+  >(new Map());
   const stackListTargets = useMemo(
     () =>
-      stackOpenPrListProjectRefs({
+      stackHeadRefLookups({
         activeThreads,
         threadKeyOf: sidebarThreadKeyOf,
         displayedOpenPrByThreadKey,
-      }).map((ref) => ({
-        environmentId: ref.environmentId,
-        input: { state: "open" as const, projectId: ref.projectId, limit: 30 },
+        foundPrsByProjectKey: stackChainPrsByProjectKey,
+      }).map((lookup) => ({
+        environmentId: lookup.environmentId,
+        input: {
+          state: "open" as const,
+          projectId: lookup.projectId,
+          filters: { headRef: lookup.headRef },
+          limit: 1,
+        },
       })),
-    [activeThreads, displayedOpenPrByThreadKey],
+    [activeThreads, displayedOpenPrByThreadKey, stackChainPrsByProjectKey],
   );
   const stackOpenPrList = usePullRequestList(stackListTargets);
-  const stackOpenPrsByProjectKey = useMemo(() => {
+  const stackFoundPrsByProjectKey = useMemo(() => {
     const map = new Map<string, SidebarStackPullRequest[]>();
     for (const entry of stackOpenPrList.data?.entries ?? []) {
       const projectKey = sidebarStackProjectKey({
@@ -2474,32 +2514,43 @@ export default function Sidebar() {
     }
     return map;
   }, [stackOpenPrList.data?.entries]);
-  const threadBackedPrNumbersByProjectKey = useMemo(() => {
-    const map = new Map<string, Set<number>>();
-    for (const thread of threads) {
-      const pr = displayedPrByThreadKey.get(sidebarThreadKeyOf(thread));
-      if (pr === undefined) continue;
-      const projectKey = sidebarStackProjectKey(thread);
-      const numbers = map.get(projectKey) ?? new Set<number>();
-      numbers.add(pr.number);
-      map.set(projectKey, numbers);
-    }
-    return map;
-  }, [displayedPrByThreadKey, threads]);
+  // Answers accumulate: each round's targets come from what earlier rounds
+  // found, so dropping those rows would ask for them again forever. Capped per
+  // project, because a host that answers a head-ref lookup unnarrowed hands
+  // back a row whose own base ref is one more thing to ask about — a chain
+  // longer than this is not one a sidebar should keep pulling on.
+  useEffect(() => {
+    setStackChainPrsByProjectKey((current) => {
+      let changed = false;
+      const next = new Map(current);
+      for (const [projectKey, found] of stackFoundPrsByProjectKey) {
+        const byNumber = new Map(
+          (next.get(projectKey) ?? []).map((pr) => [pr.number, pr] as const),
+        );
+        for (const pr of found) {
+          if (byNumber.has(pr.number) || byNumber.size >= STACK_CHAIN_PR_LIMIT) continue;
+          byNumber.set(pr.number, pr);
+          changed = true;
+        }
+        next.set(projectKey, [...byNumber.values()]);
+      }
+      return changed ? next : current;
+    });
+  }, [stackFoundPrsByProjectKey]);
   const activeListItems = useMemo(
     () =>
       planActiveThreadsWithStacks({
         activeThreads,
         threadKeyOf: sidebarThreadKeyOf,
         displayedOpenPrByThreadKey,
-        openPrsByProjectKey: stackOpenPrsByProjectKey,
-        threadBackedPrNumbersByProjectKey,
+        openPrsByProjectKey: stackChainPrsByProjectKey,
+        threadBackingByProjectKey,
       }),
     [
       activeThreads,
       displayedOpenPrByThreadKey,
-      stackOpenPrsByProjectKey,
-      threadBackedPrNumbersByProjectKey,
+      stackChainPrsByProjectKey,
+      threadBackingByProjectKey,
     ],
   );
   const handleStackGhostClick = useCallback(

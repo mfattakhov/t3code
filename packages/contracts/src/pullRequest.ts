@@ -63,6 +63,14 @@ export const PullRequestListFilters = Schema.Struct({
   excludedLabels: Schema.optional(PullRequestQualifierValues),
   /** One login, as `author:` names it. */
   author: Schema.optional(PullRequestQualifierValue),
+  /**
+   * One source branch, as each host's own head-branch filter reads it. This is how a stack is
+   * walked: the change request sitting under another is the one whose head ref is that one's
+   * base ref, and asking for it by name costs one row instead of a listing deep enough to
+   * happen to contain it. A host without such a filter answers unnarrowed, so a caller that
+   * needs certainty checks the head ref on the rows it gets back.
+   */
+  headRef: Schema.optional(PullRequestQualifierValue),
 });
 export type PullRequestListFilters = typeof PullRequestListFilters.Type;
 
